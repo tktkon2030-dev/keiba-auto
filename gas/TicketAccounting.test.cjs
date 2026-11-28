@@ -1,0 +1,14 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const ctx={};vm.createContext(ctx);vm.runInContext(fs.readFileSync(__dirname+'/TicketAccounting.gs','utf8'),ctx);
+const result={finish:{1:1,2:2,3:3,4:'取消'},scratched:[4],payouts:{'ワイド':{'1-2':360},'単勝':{'1':500}}};
+const row=(kind,sel,planned,actual)=>['2026-11-23','東京',7,kind,sel,planned,2,'09:40','13:20',actual];
+const rows=[row('ワイド','2-1',400,200),row('単勝','2',300,''),row('単勝','4',200,100),row('馬連','1-2',100,0)];
+const report=ctx.ticketRows_(rows,{'2026-11-23/東京/7':result});
+const total=mode=>report.summary.find(r=>r[0]==='2026'&&r[1]===mode&&r[2]==='全券種');
+assert.deepEqual(Array.from(total('提案全購入').slice(3)),[700,1440,740,1440/700,100,200,0,0]);
+assert.deepEqual(Array.from(total('実購入').slice(3)),[200,720,520,3.6,0,100,1,1]);
+assert.equal(ctx.ticketRows_(rows,{}).details[0][0],'結果待ち');
+assert.throws(()=>ctx.ticketRows_([...rows,rows[0]],{}));
+assert.throws(()=>ctx.ticketRows_([row('単勝','1',100,21)],{}));
+assert.equal(ctx.ticketOutcome_('枠連','1-2',result)[1],'返還要確認');
+console.log('ticket accounting: weighted ROI, separate ledgers, missing, refund and duplicates passed');

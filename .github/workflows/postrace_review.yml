@@ -2,7 +2,8 @@ name: Keiba Post-race Review
 
 on:
   schedule:
-    # 土日18:30 JST。祝日・代替開催は手動で実行。
+    # 月曜は当日の発走前スナップショットが存在する場合だけレビュー。
+    - cron: '30 9 * * 1'
     - cron: '30 9 * * 0,6'
   workflow_dispatch:
 
@@ -15,7 +16,44 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+        shell: bash
+        run: |
+          set -eu -o pipefail
+          yesno=true
+          if [[ "$EVENT_SCHEDULE" == '30 9 * * 1' ]]; then
+            yesno=false
+            # Use the latest Monday even when Actions starts after JST midnight.
+            day=$(TZ=Asia/Tokyo python -c 'import datetime as d; t=d.date.today();print(t-d.timedelta(days=t.weekday()))')
+            lo=$(date -u -d "$day 00:00 +0900" '+%FT%TZ')
+            hi=$(date -u -d "$day 23:59:59 +0900" '+%FT%TZ')
+            runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow daily_keiba.yml --branch main --status success --created "$lo..$hi" --limit 100 --json databaseId --jq '.[].databaseId')
+            for rid in $runs; do
+              names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts" --jq '.artifacts[] | select(.expired == false) | .name')
+              for name in $names; do
+                [[ "$name" == keiba-predictions-* ]] || continue
+                dir=$(mktemp -d)
+                gh run download "$rid" -R "$GITHUB_REPOSITORY" -n "$name" -D "$dir"
+                if python -c 'import json,pathlib,sys; sys.exit(not any(r["date"]==sys.argv[2] for p in pathlib.Path(sys.argv[1]).rglob("snapshot-*.json") for r in json.loads(p.read_text())["races"]))' "$dir" "$day"; then
+                  yesno=true
+                  break 2
+                fi
+              done
+            done
+          fi
+          echo "run=$yesno" >> "$GITHUB_OUTPUT"
+
   review:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

@@ -7,6 +7,7 @@ on:
       - 'keiba_scraper.py'
       - '.github/workflows/postrace*.yml'
       - 'gas/HistoryArchive*'
+      - 'gas/TicketAccounting*'
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,3 +21,4 @@ jobs:
           python-version: '3.11'
       - run: python -m unittest -v test_ticket_candidates test_postrace_review test_postrace_drive
       - run: node gas/HistoryArchive.test.cjs
+      - run: node gas/TicketAccounting.test.cjs
